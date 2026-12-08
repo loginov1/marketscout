@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "marketscout": {
+      "command": "uvx",
+      "args": ["--from", "marketscout[mcp,keyring] @ git+https://github.com/loginov1/marketscout", "marketscout", "mcp"]
+    }
+  }
+}

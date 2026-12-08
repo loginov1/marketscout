@@ -1,0 +1,14 @@
+{
+  "name": "marketscout",
+  "description": "marketscout: compare marketplace listings by landed cost (Claude Code plugin with skill and MCP server).",
+  "owner": {
+    "name": "marketscout contributors"
+  },
+  "plugins": [
+    {
+      "name": "marketscout",
+      "source": "./",
+      "description": "Compare marketplace listings by landed cost with a buying skill and an MCP server."
+    }
+  ]
+}

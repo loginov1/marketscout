@@ -1,0 +1,78 @@
+"""MCP server (stdio) exposing marketscout to Claude Code, Claude Desktop and other MCP clients.
+
+  pip install 'marketscout[mcp]'
+  claude mcp add marketscout -- marketscout mcp
+"""
+from __future__ import annotations
+
+from . import config, landed
+from .fx import Rates
+from .models import Listing
+from .search import build_query, run
+from .sources import available
+
+
+def main():
+    try:  # MCP Python SDK 2.x renamed FastMCP to MCPServer
+        from mcp.server.mcpserver import MCPServer as Server
+    except ImportError:
+        try:
+            from mcp.server.fastmcp import FastMCP as Server
+        except ImportError:
+            raise SystemExit("The MCP server needs the extra: pip install 'marketscout[mcp]'")
+
+    app = Server("marketscout")
+
+    @app.tool()
+    def search_listings(query: str, max_price: float | None = None, min_price: float | None = None,
+                        condition: str = "any", markets: list[str] | None = None, far: bool = False,
+                        sources: list[str] | None = None, include: str | None = None,
+                        exclude: str | None = None, category: str | None = None, buy_now: bool = False,
+                        top: int = 40) -> dict:
+        """Search marketplaces and return listings sorted by landed cost (price + shipping + import
+        VAT/duty/fees into the user's country, in the user's currency).
+
+        query: search words in the marketplace's language (run separate calls for other languages).
+        markets: country codes of sites, e.g. ["ES","DE"]; default from the user's config.
+        far: also search distant markets (UK/US/CA by default) where customs apply.
+        condition: any | new | used | refurbished. category: duty category, e.g. phone, laptop.
+        include/exclude: case-insensitive regex on titles (exclude accessories, parts, empty boxes).
+        buy_now: fixed-price only; auction prices are current bids, not final prices.
+        Results marked landed.estimated=true contain guesses (unknown shipping, clearance fee)."""
+        cfg = config.load()
+        q = build_query(cfg, query, markets=markets, far=far, min_price=min_price, max_price=max_price,
+                        condition=condition, extra={"buy_now": buy_now})
+        res, errors = run(cfg, q, sources=sources, include=include, exclude=exclude, category=category)
+        return {"markets": q.markets, "count": len(res), "errors": errors,
+                "results": [l.to_dict(400) for l in res[:top]]}
+
+    @app.tool()
+    def listing_details(ref: str, category: str | None = None) -> dict:
+        """Full listing for a ref returned by search_listings ("source:id"): description text, return
+        policy, seller type, eBay import charges. Use it on the shortlist to read warranty, battery
+        health, receipts and defects stated by the seller."""
+        cfg = config.load()
+        rates = Rates(cfg["home"]["currency"])
+        name, _, ident = ref.partition(":")
+        l = available(cfg)[name](cfg, rates).details(ident)
+        l.landed = landed.compute(l, cfg["home"], cfg["import"], rates, category)
+        return l.to_dict(6000)
+
+    @app.tool()
+    def landed_cost(price: float, currency: str, origin_country: str, shipping: float = 0.0,
+                    category: str | None = None) -> dict:
+        """Landed cost into the user's country for a price from origin_country (ISO code)."""
+        cfg = config.load()
+        l = Listing(source="manual", source_id="-", title="", url="", price=price, currency=currency,
+                    shipping=shipping, item_country=origin_country)
+        return landed.compute(l, cfg["home"], cfg["import"], Rates(cfg["home"]["currency"]), category).__dict__
+
+    @app.tool()
+    def list_sources() -> list[dict]:
+        """Available sources, their markets and whether they are enabled by default."""
+        cfg = config.load()
+        return [{"name": n, "description": c.description, "markets": list(c.markets),
+                 "official": c.official, "default": n in cfg["search"]["sources"]}
+                for n, c in available(cfg).items()]
+
+    app.run()

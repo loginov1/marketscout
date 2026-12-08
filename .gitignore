@@ -1,0 +1,12 @@
+# Personal data and secrets never live in this repository (see README "Privacy").
+config.toml
+!examples/config.example.toml
+denylist.txt
+.env
+*.pdf
+*.eml
+reports/
+__pycache__/
+*.egg-info/
+.venv/
+.DS_Store

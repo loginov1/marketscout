@@ -1,0 +1,35 @@
+# marketscout configuration. Copy to ~/.config/marketscout/config.toml (or run `marketscout config init`).
+# This file is personal: keep it out of any repository.
+
+[home]
+country = "ES"          # where you receive parcels: drives VAT and customs
+currency = "EUR"        # currency for landed totals
+postal_code = ""        # optional, sharper eBay shipping quotes
+# latitude = 40.4168    # optional, for pickup sources (plugins) that sort by distance
+# longitude = -3.7038
+radius_km = 30
+
+[search]
+sources = ["ebay"]                          # add "amazon", "google_shopping" once your SerpApi key is set
+markets = ["ES", "DE", "FR", "IT", "NL"]    # searched by default
+far_markets = ["GB", "US", "CA"]            # searched with --far: shipping + customs
+limit = 50
+
+[import]
+handling_fee = 15.0     # courier/postal clearance fee you pay on imports (estimate)
+
+[import.duty]           # customs duty by category; check TARIC for your item
+default = 0.0
+phone = 0.0
+laptop = 0.0
+smartwatch = 0.0
+clothing = 0.12
+
+# Where your API keys live, if not in the default places (env MARKETSCOUT_<NAME>,
+# keyring service "marketscout", macOS Keychain "marketscout-<name>").
+[secrets]
+# ebay_client_id = "keychain:my-ebay-client-id"
+# serpapi_key = "env:SERPAPI_KEY"
+
+[plugins]
+paths = []              # folders with your own source plugins (see examples/plugins/README.md)

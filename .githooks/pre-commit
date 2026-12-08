@@ -1,0 +1,10 @@
+#!/bin/sh
+# Blocks commits that contain personal data. Enable once per clone:
+#   git config core.hooksPath .githooks
+#   git config marketscout.denylist /path/outside/the/repo/denylist.txt   # names, e-mail, coordinates…
+set -e
+cd "$(git rev-parse --show-toplevel)"
+python3 -m marketscout guard --staged
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --no-banner --redact
+fi

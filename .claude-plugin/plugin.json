@@ -1,0 +1,29 @@
+{
+  "name": "marketscout",
+  "version": "0.1.0",
+  "description": "Find where to buy a product: searches eBay, Amazon and Google Shopping through official APIs and ranks listings by landed cost (shipping, import VAT, duty), warranty, returns and seller trust.",
+  "author": {
+    "name": "marketscout contributors"
+  },
+  "homepage": "https://github.com/loginov1/marketscout",
+  "repository": "https://github.com/loginov1/marketscout",
+  "license": "MIT",
+  "keywords": [
+    "shopping",
+    "ebay",
+    "amazon",
+    "price-comparison",
+    "customs",
+    "mcp"
+  ],
+  "network": {
+    "hosts": [
+      "api.ebay.com",
+      "serpapi.com",
+      "api.frankfurter.app",
+      "github.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}
