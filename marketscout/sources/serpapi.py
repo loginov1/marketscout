@@ -5,9 +5,13 @@ market per query counts against your quota.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import threading
+import time
 
-from .. import http, secrets
+from .. import config, http, secrets
 from ..models import Listing
 from .base import Query, Source
 
@@ -29,6 +33,70 @@ NEW_WORDS = re.compile(r"\bnuev[oa]s?\b|precintad|sealed|brand new|\bneu\b|ovp|n
 LIKE_NEW = re.compile(r"(casi|como|wie|comme|come|like|as)\s+(nuev|neu|neuf|nuov|new)", re.I)
 FIRST_ORDER = re.compile(r"primer pedido|first order|erste bestellung|premier achat|primo ordine", re.I)
 FREE = re.compile(r"\b(free|gratis|gratuit|kostenlos|gratuito|gratuita|envío gratis)\b", re.I)
+
+
+def _money(text) -> float | None:
+    """'+ 5,30 €' -> 5.3; 'Gratis' / 'Envío gratis' -> 0.0; anything else -> None."""
+    if text is None:
+        return None
+    if isinstance(text, (int, float)):
+        return float(text)
+    t = str(text)
+    if FREE.search(t) and not FIRST_ORDER.search(t):
+        return 0.0
+    if not re.search(r"[€$£]|\b(EUR|USD|GBP|CAD)\b", t):
+        return None  # e.g. "Llega el 13 dic": a date, not a price
+    m = re.search(r"\d[\d.,]*", t)
+    if not m:
+        return None
+    n = m.group(0)
+    n = n.replace(".", "").replace(",", ".") if re.search(r",\d{1,2}$", n) else n.replace(",", "")
+    try:
+        return float(n)
+    except ValueError:
+        return None
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")[:24] or "shop"
+
+
+# Google Shopping result links open only inside a Google search session. Each result carries a
+# page token for SerpApi's immersive product API, which lists the shops with direct links; tokens
+# are kept in a small cache so `details` can resolve a ref printed by an earlier search.
+TOKENS_FILE = "google_tokens.json"
+TOKENS_KEEP = 3000
+_TOKENS_LOCK = threading.Lock()  # searches run in parallel threads
+
+
+def _tokens_path():
+    return config.cache_dir() / TOKENS_FILE
+
+
+def remember_tokens(pairs: dict[str, str]) -> None:
+    if not pairs:
+        return
+    with _TOKENS_LOCK:
+        p = _tokens_path()
+        try:
+            data = json.loads(p.read_text()) if p.exists() else {}
+        except ValueError:
+            data = {}
+        data.update({k: [v, time.time()] for k, v in pairs.items()})
+        if len(data) > TOKENS_KEEP:
+            data = dict(sorted(data.items(), key=lambda kv: kv[1][1])[-TOKENS_KEEP:])
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(p)  # atomic: other processes see the old or the new file, never half of one
+
+
+def token_for(source_id: str) -> str | None:
+    p = _tokens_path()
+    try:
+        v = json.loads(p.read_text()).get(source_id) if p.exists() else None
+    except ValueError:
+        return None
+    return v[0] if v else None
 
 
 def _price(it):
@@ -104,7 +172,7 @@ class GoogleShoppingSource(_SerpApi):
     markets = tuple(GOOGLE)
 
     def search(self, q: Query) -> list[Listing]:
-        out = []
+        out, tokens = [], {}
         for market in q.markets:
             if market.upper() not in GOOGLE:
                 continue
@@ -123,12 +191,70 @@ class GoogleShoppingSource(_SerpApi):
                     condition = "new" if NEW_WORDS.search(t) and not LIKE_NEW.search(t) else "used"
                 else:
                     condition = "new"
+                sid = f"{market.upper()}/{pid}/{_slug(store)}"
+                token = it.get("immersive_product_page_token")
+                if token:
+                    tokens[sid] = token
+                direct = it.get("link")
                 out.append(Listing(
-                    source=self.name, source_id=f"{market.upper()}/{pid}", title=it.get("title", ""),
-                    url=it.get("link") or it.get("product_link", ""), price=_price(it), currency=cur,
-                    shipping=0.0 if FREE.search(delivery) else None, marketplace=market.upper(),
+                    source=self.name, source_id=sid, title=it.get("title", ""),
+                    url=direct or it.get("product_link", ""), price=_price(it), currency=cur,
+                    shipping=_money(delivery) if delivery else None, marketplace=market.upper(),
                     item_country=market.upper(), condition=condition, condition_raw=cond, store=store,
                     seller=store, seller_type="unknown" if c2c else "business",
                     extra={"rating": it.get("rating"), "reviews": it.get("reviews"), "delivery": delivery,
-                           "via_marketplace": c2c}))
+                           "via_marketplace": c2c, "url_is_google": not direct,
+                           "has_offers": bool(token)}))
+        remember_tokens(tokens)
         return out
+
+    def offers(self, token: str) -> list[dict]:
+        """Shops selling this product, with direct links, price and shipping (1 SerpApi search)."""
+        d = self._get({"engine": "google_immersive_product", "page_token": token})
+        self.last_title = (d.get("product_results") or {}).get("title", "")
+        out = []
+        for s in (d.get("product_results") or {}).get("stores") or []:
+            price = s.get("extracted_price")
+            if price is None:
+                price = _money(s.get("price"))
+            ship = _money(s.get("shipping"))
+            if ship is None and FREE.search(" ".join(map(str, s.get("details_and_offers") or []))):
+                ship = 0.0
+            out.append({"store": s.get("name", ""), "price": price, "shipping": ship,
+                        "total": None if price is None or ship is None else round(price + ship, 2),
+                        "link": s.get("link", ""), "details": s.get("details_and_offers") or []})
+        return out
+
+    def resolve(self, l: Listing) -> Listing:
+        """Replace a Google link with the shop's own page (same shop if listed, else the cheapest)."""
+        token = token_for(l.source_id)
+        if not token:
+            return l
+        offers = [o for o in self.offers(token) if o["link"]]
+        if not offers:
+            return l
+        mine = [o for o in offers if _slug(o["store"]) == _slug(l.store)]
+        best = mine[0] if mine else min(offers, key=lambda o: (o["total"] is None, o["total"] or o["price"] or 0))
+        l.url = best["link"]
+        l.extra.update(url_is_google=False, offers=offers)
+        if mine:
+            if best["shipping"] is not None:
+                l.shipping = best["shipping"]
+        else:  # another shop is cheaper or the only one with a link
+            l.store = l.seller = best["store"]
+            l.price = best["price"] if best["price"] is not None else l.price
+            l.shipping = best["shipping"]
+        return l
+
+    def details(self, source_id: str) -> Listing:
+        token = token_for(source_id)
+        if not token:
+            raise LookupError(f"no cached offer token for {source_id}: run the search again")
+        market = source_id.split("/", 1)[0]
+        cur = GOOGLE.get(market, ("", "", "EUR"))[2]
+        l = Listing(source=self.name, source_id=source_id, title="", url="", price=None, currency=cur,
+                    marketplace=market, item_country=market, condition="new", seller_type="business",
+                    extra={"url_is_google": True})
+        self.resolve(l)
+        l.title = l.title or getattr(self, "last_title", "")
+        return l

@@ -1,4 +1,4 @@
-"""Command line: marketscout search | details | sources | landed | secrets | config | guard | mcp."""
+"""Command line: marketscout search | basket | details | sources | landed | secrets | config | guard | mcp."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from pathlib import Path
 from . import __version__, config, secrets
 from .fx import Rates
 from .models import Listing
-from .search import build_query, run
+from .search import build_query, direct_links, run
 from .sources import available
 
 
@@ -40,6 +40,7 @@ def cmd_search(a, cfg):
     res, errors = run(cfg, q, sources=a.sources.split(",") if a.sources else None, include=a.include,
                       exclude=a.exclude, category=a.category, sort=a.sort)
     res = res[: a.top] if a.top else res
+    errors += direct_links(cfg, res, a.direct)
     if a.json:
         json.dump({"query": q.__dict__, "results": [l.to_dict(400) for l in res], "errors": errors},
                   sys.stdout, ensure_ascii=False, indent=1, default=str)
@@ -51,6 +52,52 @@ def cmd_search(a, cfg):
     for e in errors:
         print("warning:", e, file=sys.stderr)
     return 0 if res or not errors else 1
+
+
+def _plan_text(i: int, p, cur: str, label: str) -> str:
+    out = [f"{label} — {cur} {p.total:.2f}  ({len(p.stores)} shop{'s' if len(p.stores) > 1 else ''}: "
+           f"items {p.items_cost:.2f} + shipping {sum(p.shipping.values()):.2f}"
+           f"{' ~estimated for ' + ', '.join(p.shipping_estimated) if p.shipping_estimated else ''})"]
+    if p.missing:
+        out.append(f"   MISSING: {', '.join(p.missing)}")
+    for x in p.lines:
+        d = x.to_dict()
+        pack = f" (pack of {d['pack_size']} x{d['packs']})" if d["pack_size"] > 1 else (
+            f" x{d['packs']}" if d["packs"] > 1 else "")
+        out.append(f"   {d['cost']:7.2f}  {d['item'][:28]:<28} [{d['store'][:22]}] {d['title'][:60]}{pack}\n"
+                   f"            {d['url']}{'  (google page: run with --direct)' if d['url_is_google'] else ''}")
+    return "\n".join(out)
+
+
+def cmd_basket(a, cfg):
+    from . import basket
+    bc = cfg.get("basket", {})
+    items = [basket.parse_item(s) for s in a.items]
+    results, errors = basket.search_items(cfg, items, markets=a.markets.split(",") if a.markets else None,
+                                          sources=a.sources.split(",") if a.sources else bc.get("sources"),
+                                          condition=a.condition, category=a.category)
+    penalty = bc.get("extra_store_penalty", 5.0) if a.penalty is None else a.penalty
+    ship = bc.get("default_shipping", 4.95) if a.shipping is None else a.shipping
+    plans, errs = basket.plans_with_links(cfg, items, results, direct=a.direct, extra_store_penalty=penalty,
+                                          default_shipping=ship, top=a.plans,
+                                          max_stores=a.max_stores or bc.get("max_stores", 3))
+    errors += errs
+    cur = cfg["home"]["currency"]
+    if a.json:
+        json.dump({"items": [i.__dict__ for i in items], "extra_store_penalty": penalty,
+                   "default_shipping": ship, "plans": [p.to_dict() for p in plans], "errors": errors},
+                  sys.stdout, ensure_ascii=False, indent=1, default=str)
+        print()
+    else:
+        cheapest = min((p.total for p in plans if not p.missing), default=None)
+        for i, p in enumerate(plans, 1):
+            tag = "BEST" if i == 1 else ("cheapest" if p.total == cheapest else f"#{i}")
+            print(_plan_text(i, p, cur, f"[{tag}]"), end="\n\n")
+        print(f"— {len(plans)} plans; one more shop must save > {penalty:g} {cur} to win; "
+              f"unknown shipping assumed {ship:g} {cur}/shop", file=sys.stderr)
+    for e in errors:
+        print("warning:", e, file=sys.stderr)
+    return 0 if plans else 1
 
 
 def cmd_details(a, cfg):
@@ -145,8 +192,25 @@ def main(argv=None) -> int:
     s.add_argument("--sort", choices=("landed", "price", "distance", "newest", "relevance"), default="landed")
     s.add_argument("--limit", type=int, help="results per source and market")
     s.add_argument("--top", type=int, help="show only the first N")
+    s.add_argument("--direct", type=int, default=0, metavar="N",
+                   help="resolve shop links for the first N aggregator results (1 API search each)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_search)
+
+    b = sub.add_parser("basket", help="best way to buy several items: fewest shops, shipping paid once")
+    b.add_argument("items", nargs="+", help='e.g. "4 x halogen G4 12V 10W | +G4 | -LED"')
+    b.add_argument("--sources", help="comma list (default: config); google_shopping finds most shops")
+    b.add_argument("--markets", help="comma list (default: [basket] markets or your home country)")
+    b.add_argument("--condition", choices=("any", "new", "used", "refurbished"), default="new")
+    b.add_argument("--category")
+    b.add_argument("--penalty", type=float, help="cost of each extra shop (default: config, 5)")
+    b.add_argument("--shipping", type=float, help="assumed shipping per shop when unknown (default 4.95)")
+    b.add_argument("--max-stores", type=int)
+    b.add_argument("--plans", type=int, default=3, help="plans to show")
+    b.add_argument("--direct", type=int, default=10, metavar="N",
+                   help="resolve up to N shop links in the plans shown (default 10; 0 = none)")
+    b.add_argument("--json", action="store_true")
+    b.set_defaults(fn=cmd_basket)
 
     d = sub.add_parser("details", help="full listing: description, returns, import charges")
     d.add_argument("ref", help="source:id as printed by search, e.g. ebay:v1|1234|0")

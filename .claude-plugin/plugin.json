@@ -1,6 +1,6 @@
 {
   "name": "marketscout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find where to buy a product: searches eBay, Amazon and Google Shopping through official APIs and ranks listings by landed cost (shipping, import VAT, duty), warranty, returns and seller trust.",
   "author": {
     "name": "marketscout contributors"

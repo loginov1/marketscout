@@ -2,8 +2,10 @@
 
 Search marketplaces through their **official APIs** and compare listings by what they really cost
 delivered to your door: price + shipping + import VAT, customs duty and clearance fees, converted to
-your currency. Comes with a CLI, an MCP server for Claude and other MCP clients, and a Claude skill
-that reads listings (battery health, warranty, returns, red flags) and ranks them.
+your currency. For a shopping list it finds the most convenient way to buy everything: as few shops
+as sensible, shipping paid once per shop, pack sizes respected. Comes with a CLI, an MCP server for
+Claude and other MCP clients, and a Claude skill that reads listings (battery health, warranty,
+returns, red flags) and ranks them.
 
 ```
 $ marketscout search "apple watch series 11 46mm" --condition used --max 300 --exclude "strap|band|case"
@@ -70,10 +72,45 @@ marketscout details "ebay:v1|123456789|0"          # description, returns, impor
 marketscout landed 899 USD US --shipping 40 --category laptop
 ```
 
+### Shopping lists
+
+```
+marketscout basket "4 x halogen bulb G4 12V 10W | +G4 | +10 ?W | -LED" \
+                   "4 x halogen bulb G9 60W | +G9 | +60 ?W | -LED|oven" \
+                   "2 x incandescent bulb standard frosted E27 40W | +E-?27 | +\b40 ?W | -LED"
+```
+
+```
+[BEST] — EUR 17.46  (2 shops: items 8.56 + shipping 8.90)
+      3.08  4 x halogen bulb G4 12V 10W  [Shop A] Halogen bi-pin G4 10 W 12 V x4
+      3.52  4 x halogen bulb G9 60W      [Shop A] Halogen G9 60W x4
+      1.08  2 x incandescent bulb E27 40W [Shop B] Standard Softone 40W E-27 x2
+[cheapest] — …
+```
+
+Each item is searched (Google Shopping and Amazon by default), offers are grouped by shop, shipping
+is counted once per shop, and plans are ranked so that **one more shop must save more than
+`extra_store_penalty` (default 5) to win**; the lowest-total plan is shown too. Item syntax:
+`N x query | +must-match regex | -drop regex` (a `|` inside a filter continues its regex). Unknown
+shipping is assumed at `default_shipping` per shop and marked as an estimate. Aggregators don't
+cover every shop: the Claude skill also checks domestic specialist shops on the web and compares.
+
+### Direct links
+
+Google Shopping result links only open inside a Google session. `marketscout details <ref>` and
+`search --direct N` swap them for the shop's own page (SerpApi immersive product, one search each);
+`basket` resolves the links of the plans it shows (`--direct 10` by default).
+
+### Your priorities
+
+`[preferences] notes` in your config are free-text priorities the Claude skill applies when choosing
+(e.g. "health first: flicker-free lighting, no plastic in contact with food").
+
 ### With Claude
 
 ```
-claude mcp add marketscout -- marketscout mcp     # tools: search_listings, listing_details, landed_cost, list_sources
+claude mcp add marketscout -- marketscout mcp
+# tools: search_listings, plan_basket, listing_details, landed_cost, list_sources, user_preferences
 ```
 
 Copy or symlink `skills/marketscout` into your skills folder (`~/.claude/skills/`) so Claude follows

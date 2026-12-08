@@ -79,3 +79,24 @@ def run(cfg: dict, q: Query, sources=None, include=None, exclude=None, category=
     if key:
         out.sort(key=key)
     return out, errors
+
+
+def direct_links(cfg: dict, listings: list[Listing], n: int, rates=None) -> list[str]:
+    """Swap aggregator links (Google Shopping) for the shops' own pages on the first `n` listings
+    that need it. Costs one API search per listing; returns errors."""
+    if n <= 0:
+        return []
+    rates = rates or Rates(cfg["home"]["currency"])
+    reg, errors, done = available(cfg), [], 0
+    for l in listings:
+        if done >= n:
+            break
+        if not l.extra.get("url_is_google") or not hasattr(reg.get(l.source), "resolve"):
+            continue
+        done += 1
+        try:
+            reg[l.source](cfg, rates).resolve(l)
+            l.landed = landed.compute(l, cfg["home"], cfg["import"], rates)
+        except Exception as e:
+            errors.append(f"{l.ref}: direct link: {e}")
+    return errors

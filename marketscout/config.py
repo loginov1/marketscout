@@ -35,6 +35,18 @@ DEFAULTS = {
         "duty": {"default": 0.0, "phone": 0.0, "laptop": 0.0, "tablet": 0.0, "smartwatch": 0.0,
                  "camera": 0.0, "headphones": 0.0, "clothing": 0.12, "shoes": 0.08, "bicycle": 0.14},
     },
+    "basket": {
+        # A plan with one more shop must save at least this much (home currency) to win:
+        # every extra shop means another parcel, another delivery to wait for, another return.
+        "extra_store_penalty": 5.0,
+        "default_shipping": 4.95,   # assumed per shop when the shipping cost is unknown
+        "markets": [],              # default: your home country only
+        "sources": ["google_shopping", "amazon"],  # shops, not single sellers: best for baskets
+        "max_stores": 3,
+    },
+    # Free-text priorities the Claude skill reads and applies when ranking (e.g. "health first:
+    # no plastic in contact with food", "flicker-free lighting"). Not used by the CLI itself.
+    "preferences": {"notes": []},
     "secrets": {},   # name -> "env:VAR" | "keychain:service" | "keyring:service/user"
     "plugins": {"paths": []},
 }

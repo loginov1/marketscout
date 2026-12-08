@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "marketscout"
-version = "0.1.0"
+version = "0.2.0"
 description = "Search marketplaces through their official APIs and compare listings by landed cost (shipping, VAT, duties) for your country."
 readme = "README.md"
 requires-python = ">=3.11"

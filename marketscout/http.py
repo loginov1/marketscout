@@ -6,7 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = "marketscout/0.1 (+https://github.com/loginov1/marketscout)"
+USER_AGENT = "marketscout/0.2 (+https://github.com/loginov1/marketscout)"
 
 
 class HttpError(RuntimeError):

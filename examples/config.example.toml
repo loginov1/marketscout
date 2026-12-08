@@ -25,6 +25,18 @@ laptop = 0.0
 smartwatch = 0.0
 clothing = 0.12
 
+[basket]
+extra_store_penalty = 5.0   # one more shop must save more than this to be worth another order
+default_shipping = 4.95     # assumed per shop when unknown
+# markets = ["ES"]          # default: your home country
+# sources = ["google_shopping", "amazon"]
+
+[preferences]
+# Free-text priorities the Claude skill applies when recommending products and shops.
+notes = [
+  # "health first: flicker-free warm lighting, no plastic in contact with food",
+]
+
 # Where your API keys live, if not in the default places (env MARKETSCOUT_<NAME>,
 # keyring service "marketscout", macOS Keychain "marketscout-<name>").
 [secrets]

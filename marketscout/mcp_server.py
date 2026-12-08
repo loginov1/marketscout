@@ -8,7 +8,7 @@ from __future__ import annotations
 from . import config, landed
 from .fx import Rates
 from .models import Listing
-from .search import build_query, run
+from .search import build_query, direct_links, run
 from .sources import available
 
 
@@ -28,7 +28,7 @@ def main():
                         condition: str = "any", markets: list[str] | None = None, far: bool = False,
                         sources: list[str] | None = None, include: str | None = None,
                         exclude: str | None = None, category: str | None = None, buy_now: bool = False,
-                        top: int = 40) -> dict:
+                        top: int = 40, direct_links_for: int = 0) -> dict:
         """Search marketplaces and return listings sorted by landed cost (price + shipping + import
         VAT/duty/fees into the user's country, in the user's currency).
 
@@ -38,13 +38,49 @@ def main():
         condition: any | new | used | refurbished. category: duty category, e.g. phone, laptop.
         include/exclude: case-insensitive regex on titles (exclude accessories, parts, empty boxes).
         buy_now: fixed-price only; auction prices are current bids, not final prices.
+        direct_links_for: resolve the shop's own page for the first N Google Shopping results (one
+        API search each). Never hand users google.com/search links: they do not open outside Google.
         Results marked landed.estimated=true contain guesses (unknown shipping, clearance fee)."""
         cfg = config.load()
         q = build_query(cfg, query, markets=markets, far=far, min_price=min_price, max_price=max_price,
                         condition=condition, extra={"buy_now": buy_now})
         res, errors = run(cfg, q, sources=sources, include=include, exclude=exclude, category=category)
+        res = res[:top]
+        errors += direct_links(cfg, res, direct_links_for)
         return {"markets": q.markets, "count": len(res), "errors": errors,
-                "results": [l.to_dict(400) for l in res[:top]]}
+                "results": [l.to_dict(400) for l in res]}
+
+    @app.tool()
+    def plan_basket(items: list[str], markets: list[str] | None = None, sources: list[str] | None = None,
+                    condition: str = "new", extra_store_penalty: float | None = None,
+                    default_shipping: float | None = None, plans: int = 3, direct_links_for: int = 10) -> dict:
+        """Best way to buy several items: searches each item, groups offers by shop and ranks plans.
+        Fewer shops win (shipping paid once, one parcel) unless splitting saves more than
+        extra_store_penalty per extra shop. Pack sizes in titles are respected (pack of 12 covers 4).
+
+        items: "N x query | +REGEX | -REGEX", e.g. "4 x bombilla halógena G4 12V 10W | +G4 | -LED".
+        Always give a +REGEX with the part code (socket, model) for consumables and spare parts.
+        Returns plans (best first, plus the lowest-total plan) with lines, shops, shipping, direct links.
+        Aggregators miss many specialist shops: also check those yourself and compare."""
+        from . import basket
+        cfg = config.load()
+        bc = cfg.get("basket", {})
+        its = [basket.parse_item(s) for s in items]
+        results, errors = basket.search_items(cfg, its, markets=markets, sources=sources or bc.get("sources"),
+                                              condition=condition)
+        kw = dict(extra_store_penalty=bc.get("extra_store_penalty", 5.0) if extra_store_penalty is None
+                  else extra_store_penalty,
+                  default_shipping=bc.get("default_shipping", 4.95) if default_shipping is None
+                  else default_shipping, max_stores=bc.get("max_stores", 3), top=plans)
+        ps, errs = basket.plans_with_links(cfg, its, results, direct=direct_links_for, **kw)
+        errors += errs
+        return {"plans": [p.to_dict() for p in ps], "errors": errors}
+
+    @app.tool()
+    def user_preferences() -> dict:
+        """The user's standing priorities for purchases (free text from their config). Apply them when
+        choosing and ranking products, materials and shops."""
+        return config.load().get("preferences", {})
 
     @app.tool()
     def listing_details(ref: str, category: str | None = None) -> dict:
