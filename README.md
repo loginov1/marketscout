@@ -113,6 +113,11 @@ claude mcp add marketscout -- marketscout mcp
 # tools: search_listings, plan_basket, listing_details, landed_cost, list_sources, user_preferences
 ```
 
+Every tool is read-only (nothing is bought or reserved) and says so in its MCP annotations; every
+tool publishes an output schema (`marketscout/schemas.py`). Search results are compact for the
+model's context: an absent field is unknown or empty, and `listing_details` returns the full
+listing.
+
 Copy or symlink `skills/marketscout` into your skills folder (`~/.claude/skills/`) so Claude follows
 the shortlist → read listings → rank workflow, including the caveats of buying abroad (regional
 warranty, eSIM-only US phones, keyboard layouts).
@@ -134,7 +139,9 @@ git config marketscout.denylist ~/somewhere/outside/denylist.txt
 python -m unittest discover -s tests -t .
 ```
 
-Standard library only for the core; `mcp` and `keyring` are optional extras.
+Standard library only for the core; `mcp` and `keyring` are optional extras. With the `mcp` extra
+installed, `tests/test_mcp.py` also checks the tool contract (annotations, output schemas, and that
+the results match them); CI runs it in a separate step.
 
 ## License
 

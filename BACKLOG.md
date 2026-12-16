@@ -20,6 +20,9 @@ has an output schema; the server reports an empty version.
 3. **Typed tool results (output schemas).** Return typed models so every tool publishes an
    output schema: a contract clients can validate. Check what clients receive when both
    `structuredContent` and the text copy are sent (size doubles for clients that keep both).
+   *(done on branch `compact-results`: `marketscout/schemas.py`, all 6 tools publish an output
+   schema on SDK 1.x and 2.x; structured result equals the text copy, no nulls added; tests check
+   that summary() and to_dict() match the schemas key for key; CI runs the contract tests.)*
 4. **Provider usage and cost metering.** Record per call: provider requests, latency per
    provider, errors, results returned. Show the remaining SerpApi quota in `list_sources`
    (its account endpoint does not count against the quota). Cache identical searches for a few

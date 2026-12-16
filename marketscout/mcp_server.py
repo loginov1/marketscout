@@ -11,6 +11,11 @@ from .models import Listing
 from .search import build_query, direct_links, run
 from .sources import available
 
+try:  # result shapes, published as output schemas; need the mcp extra (pydantic, typing_extensions)
+    from . import schemas as S
+except ImportError:
+    S = None
+
 
 INSTRUCTIONS = """\
 Compare what things really cost delivered to the user's door (price + shipping + import VAT, duty
@@ -49,7 +54,7 @@ def build_server():
                         condition: str = "any", markets: list[str] | None = None, far: bool = False,
                         sources: list[str] | None = None, include: str | None = None,
                         exclude: str | None = None, category: str | None = None, buy_now: bool = False,
-                        top: int = 20, direct_links_for: int = 0) -> dict:
+                        top: int = 20, direct_links_for: int = 0) -> S.SearchResult:
         """Search marketplaces and return listings sorted by landed cost (price + shipping + import
         VAT/duty/fees into the user's country, in the user's currency).
 
@@ -77,7 +82,7 @@ def build_server():
     @app.tool(annotations=_hints("Plan a multi-item basket", open_world=True))
     def plan_basket(items: list[str], markets: list[str] | None = None, sources: list[str] | None = None,
                     condition: str = "new", extra_store_penalty: float | None = None,
-                    default_shipping: float | None = None, plans: int = 3, direct_links_for: int = 10) -> dict:
+                    default_shipping: float | None = None, plans: int = 3, direct_links_for: int = 10) -> S.BasketResult:
         """Best way to buy several items: searches each item, groups offers by shop and ranks plans.
         Fewer shops win (shipping paid once, one parcel) unless splitting saves more than
         extra_store_penalty per extra shop. Pack sizes in titles are respected (pack of 12 covers 4).
@@ -101,13 +106,13 @@ def build_server():
         return {"plans": [p.to_dict() for p in ps], "errors": errors}
 
     @app.tool(annotations=_hints("User's buying priorities", open_world=False))
-    def user_preferences() -> dict:
+    def user_preferences() -> S.Preferences:
         """The user's standing priorities for purchases (free text from their config). Apply them when
         choosing and ranking products, materials and shops."""
-        return config.load().get("preferences", {})
+        return {"notes": list(config.load().get("preferences", {}).get("notes", []))}
 
     @app.tool(annotations=_hints("Full listing details", open_world=True))
-    def listing_details(ref: str, category: str | None = None) -> dict:
+    def listing_details(ref: str, category: str | None = None) -> S.ListingFull:
         """Full listing for a ref returned by search_listings ("source:id"): description text, return
         policy, seller type, eBay import charges. Use it on the shortlist to read warranty, battery
         health, receipts and defects stated by the seller."""
@@ -121,7 +126,7 @@ def build_server():
     # Closed world: a calculation over the user's config (FX rates come from the ECB reference feed).
     @app.tool(annotations=_hints("Landed cost calculator", open_world=False))
     def landed_cost(price: float, currency: str, origin_country: str, shipping: float = 0.0,
-                    category: str | None = None) -> dict:
+                    category: str | None = None) -> S.Landed:
         """Landed cost into the user's country for a price from origin_country (ISO code)."""
         cfg = config.load()
         l = Listing(source="manual", source_id="-", title="", url="", price=price, currency=currency,
@@ -129,7 +134,7 @@ def build_server():
         return landed.compute(l, cfg["home"], cfg["import"], Rates(cfg["home"]["currency"]), category).__dict__
 
     @app.tool(annotations=_hints("Available sources", open_world=False))
-    def list_sources() -> list[dict]:
+    def list_sources() -> list[S.SourceInfo]:
         """Available sources, their markets and whether they are enabled by default."""
         cfg = config.load()
         return [{"name": n, "description": c.description, "markets": list(c.markets),
