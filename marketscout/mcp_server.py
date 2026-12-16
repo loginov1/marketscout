@@ -5,14 +5,30 @@
 """
 from __future__ import annotations
 
-from . import config, landed
+from . import __version__, config, landed
 from .fx import Rates
 from .models import Listing
 from .search import build_query, direct_links, run
 from .sources import available
 
 
-def main():
+INSTRUCTIONS = """\
+Compare what things really cost delivered to the user's door (price + shipping + import VAT, duty
+and fees, in the user's currency). Call user_preferences once and apply it. One product:
+search_listings, then listing_details on the shortlist. Several items: plan_basket (fewer shops
+win). Every tool only reads: nothing is bought or reserved. Searches spend the user's API quota:
+filter with include/exclude instead of repeating broad searches."""
+
+
+def _hints(title: str, open_world: bool):
+    """Tool annotations. All tools only read, so destructiveHint and idempotentHint (meaningful
+    only for tools that write) are left out. open_world: the tool reaches marketplaces whose
+    content changes from call to call, as opposed to the user's own config."""
+    from mcp.types import ToolAnnotations
+    return ToolAnnotations.model_validate({"title": title, "readOnlyHint": True, "openWorldHint": open_world})
+
+
+def build_server():
     try:  # MCP Python SDK 2.x renamed FastMCP to MCPServer
         from mcp.server.mcpserver import MCPServer as Server
     except ImportError:
@@ -21,9 +37,14 @@ def main():
         except ImportError:
             raise SystemExit("The MCP server needs the extra: pip install 'marketscout[mcp]'")
 
-    app = Server("marketscout")
+    try:
+        app = Server("marketscout", title="marketscout: landed-cost shopping search",
+                     instructions=INSTRUCTIONS, version=__version__)
+    except TypeError:  # SDK 1.x: no title/version arguments; set the version on the low-level server
+        app = Server("marketscout", instructions=INSTRUCTIONS)
+        app._mcp_server.version = __version__
 
-    @app.tool()
+    @app.tool(annotations=_hints("Search listings by landed cost", open_world=True))
     def search_listings(query: str, max_price: float | None = None, min_price: float | None = None,
                         condition: str = "any", markets: list[str] | None = None, far: bool = False,
                         sources: list[str] | None = None, include: str | None = None,
@@ -53,7 +74,7 @@ def main():
         return {"markets": q.markets, "count": len(res), "errors": errors,
                 "results": [l.summary() for l in res]}
 
-    @app.tool()
+    @app.tool(annotations=_hints("Plan a multi-item basket", open_world=True))
     def plan_basket(items: list[str], markets: list[str] | None = None, sources: list[str] | None = None,
                     condition: str = "new", extra_store_penalty: float | None = None,
                     default_shipping: float | None = None, plans: int = 3, direct_links_for: int = 10) -> dict:
@@ -79,13 +100,13 @@ def main():
         errors += errs
         return {"plans": [p.to_dict() for p in ps], "errors": errors}
 
-    @app.tool()
+    @app.tool(annotations=_hints("User's buying priorities", open_world=False))
     def user_preferences() -> dict:
         """The user's standing priorities for purchases (free text from their config). Apply them when
         choosing and ranking products, materials and shops."""
         return config.load().get("preferences", {})
 
-    @app.tool()
+    @app.tool(annotations=_hints("Full listing details", open_world=True))
     def listing_details(ref: str, category: str | None = None) -> dict:
         """Full listing for a ref returned by search_listings ("source:id"): description text, return
         policy, seller type, eBay import charges. Use it on the shortlist to read warranty, battery
@@ -97,7 +118,8 @@ def main():
         l.landed = landed.compute(l, cfg["home"], cfg["import"], rates, category)
         return l.to_dict(6000)
 
-    @app.tool()
+    # Closed world: a calculation over the user's config (FX rates come from the ECB reference feed).
+    @app.tool(annotations=_hints("Landed cost calculator", open_world=False))
     def landed_cost(price: float, currency: str, origin_country: str, shipping: float = 0.0,
                     category: str | None = None) -> dict:
         """Landed cost into the user's country for a price from origin_country (ISO code)."""
@@ -106,7 +128,7 @@ def main():
                     shipping=shipping, item_country=origin_country)
         return landed.compute(l, cfg["home"], cfg["import"], Rates(cfg["home"]["currency"]), category).__dict__
 
-    @app.tool()
+    @app.tool(annotations=_hints("Available sources", open_world=False))
     def list_sources() -> list[dict]:
         """Available sources, their markets and whether they are enabled by default."""
         cfg = config.load()
@@ -114,4 +136,8 @@ def main():
                  "official": c.official, "default": n in cfg["search"]["sources"]}
                 for n, c in available(cfg).items()]
 
-    app.run()
+    return app
+
+
+def main():
+    build_server().run()

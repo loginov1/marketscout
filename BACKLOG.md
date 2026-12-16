@@ -12,8 +12,11 @@ has an output schema; the server reports an empty version.
    result 28 -> ~15. The MCP SDK pretty-prints JSON with indent 2: minified, the 20 results would be
    13.0k. Revisit with item 3.)*
 2. **Tool annotations and server metadata.** All tools are read-only and query external APIs:
-   declare `readOnlyHint`, `openWorldHint`, `idempotentHint` and a title per tool; set the server
-   version from the package.
+   declare `readOnlyHint`, `openWorldHint` and a title per tool; set the server version from the
+   package. *(done on branch `compact-results`: annotations, titles, server version, title and
+   instructions; `destructiveHint`/`idempotentHint` left out on purpose, the spec makes them
+   meaningful only for tools that write. Contract test in tests/test_mcp.py, checked on SDK 1.x
+   and 2.x.)*
 3. **Typed tool results (output schemas).** Return typed models so every tool publishes an
    output schema: a contract clients can validate. Check what clients receive when both
    `structuredContent` and the text copy are sent (size doubles for clients that keep both).
