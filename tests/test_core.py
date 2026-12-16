@@ -175,6 +175,50 @@ class SearchTests(unittest.TestCase):
         self.assertFalse(any(math.isnan(l.landed.total) for l in res))
 
 
+class SummaryTests(unittest.TestCase):
+    def test_drops_empty_fields_and_keeps_meaningful_zeros(self):
+        l = listing(shipping=0.0, returns_days=0, image="https://example.com/i.jpg", seller_type="unknown")
+        l.landed = landed.compute(l, CFG["home"], CFG["import"], RATES)
+        d = l.summary()
+        self.assertEqual(d["ref"], "t:1")
+        self.assertEqual(d["shipping"], 0.0)       # free shipping, not unknown
+        self.assertEqual(d["returns_days"], 0)     # no returns, not unknown
+        for absent in ("image", "source", "source_id", "seller", "seller_type", "warranty", "auction"):
+            self.assertNotIn(absent, d)
+        self.assertEqual(d["landed"], {"total": 100.0, "currency": "EUR"})
+
+    def test_unknown_shipping_is_absent_but_explained(self):
+        l = listing(shipping=None)
+        l.landed = landed.compute(l, CFG["home"], CFG["import"], RATES)
+        d = l.summary()
+        self.assertNotIn("shipping", d)
+        self.assertTrue(d["landed"]["estimated"])
+        self.assertIn("shipping unknown", d["landed"]["notes"])
+
+    def test_import_keeps_converted_breakdown(self):
+        l = listing(price=550, currency="USD", shipping=55, item_country="US")
+        l.landed = landed.compute(l, CFG["home"], CFG["import"], RATES, category="laptop")
+        ld = l.summary()["landed"]
+        self.assertTrue(ld["is_import"])
+        for k in ("price", "shipping", "vat", "fees"):
+            self.assertIn(k, ld)
+        self.assertNotIn("duty", ld)               # 0 % duty adds nothing
+
+    def test_offers_cut_to_cheapest(self):
+        offers = [{"store": f"S{i}", "price": p, "shipping": None, "total": None,
+                   "link": f"https://example.com/{i}", "details": ["x"]}
+                  for i, p in enumerate([30, 10, 20, 40, None])]
+        l = listing(extra={"offers": offers, "url_is_google": False, "rating": None})
+        d = l.summary(offers=2)
+        self.assertEqual(d["extra"], {"offers": [
+            {"store": "S1", "price": 10, "link": "https://example.com/1"},
+            {"store": "S2", "price": 20, "link": "https://example.com/2"}]})
+
+    def test_description_trimmed(self):
+        d = listing(description="x" * 1000).summary(description_chars=50)
+        self.assertEqual(len(d["description"]), 50)
+
+
 class GuardTests(unittest.TestCase):
     def test_flags_personal_data(self):
         text = "contact someone@gmail.com\nhome 40.12345, -3.54321\nok user@example.com\nJane Example"  # pii-allow: fictional test data

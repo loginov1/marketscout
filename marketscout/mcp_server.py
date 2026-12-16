@@ -28,7 +28,7 @@ def main():
                         condition: str = "any", markets: list[str] | None = None, far: bool = False,
                         sources: list[str] | None = None, include: str | None = None,
                         exclude: str | None = None, category: str | None = None, buy_now: bool = False,
-                        top: int = 40, direct_links_for: int = 0) -> dict:
+                        top: int = 20, direct_links_for: int = 0) -> dict:
         """Search marketplaces and return listings sorted by landed cost (price + shipping + import
         VAT/duty/fees into the user's country, in the user's currency).
 
@@ -40,7 +40,10 @@ def main():
         buy_now: fixed-price only; auction prices are current bids, not final prices.
         direct_links_for: resolve the shop's own page for the first N Google Shopping results (one
         API search each). Never hand users google.com/search links: they do not open outside Google.
-        Results marked landed.estimated=true contain guesses (unknown shipping, clearance fee)."""
+        Results marked landed.estimated=true contain guesses (unknown shipping, clearance fee).
+        Results are compact: an absent field is unknown or empty. top: results returned (raise it
+        only when the first page is not enough). For description, returns policy, item specifics
+        and all shop offers, call listing_details on the shortlist."""
         cfg = config.load()
         q = build_query(cfg, query, markets=markets, far=far, min_price=min_price, max_price=max_price,
                         condition=condition, extra={"buy_now": buy_now})
@@ -48,7 +51,7 @@ def main():
         res = res[:top]
         errors += direct_links(cfg, res, direct_links_for)
         return {"markets": q.markets, "count": len(res), "errors": errors,
-                "results": [l.to_dict(400) for l in res]}
+                "results": [l.summary() for l in res]}
 
     @app.tool()
     def plan_basket(items: list[str], markets: list[str] | None = None, sources: list[str] | None = None,
